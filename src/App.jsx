@@ -1,5 +1,14 @@
 import { useEffect, useState } from 'react'
 import './App.css'
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  onSnapshot,
+  updateDoc,
+} from 'firebase/firestore'
+import { db } from './firebase'
 import Dashboard from './components/Dashboard'
 import MonthTabs from './components/MonthTabs'
 import PaymentModal from './components/PaymentModal'
@@ -7,49 +16,22 @@ import BillCard from './components/BillCard'
 import IncomeForm from './components/IncomeForm'
 import IncomeList from './components/IncomeList'
 
-const STORAGE_KEY = 'invoice-share-bills'
-const INCOME_STORAGE_KEY = 'invoice-share-incomes'
-
 const TEST_CURRENT_MONTH_KEY = null
 // const TEST_CURRENT_MONTH_KEY = '2026-07'
 
-const defaultBills = [
-  {
-    id: 1,
-    title: '家賃',
-    amount: 80000,
-    dueDate: '2026-06-25',
-    priority: '高',
-    isPaid: false,
-    isFixed: true,
-    memo: '毎月固定',
-    paidDate: '',
-    receiptImage: '',
-    paidMemo: '',
-  },
-  {
-    id: 2,
-    title: '電気代',
-    amount: 12500,
-    dueDate: '2026-06-20',
-    priority: '中',
-    isPaid: false,
-    isFixed: false,
-    memo: '',
-    paidDate: '',
-    receiptImage: '',
-    paidMemo: '',
-  },
-]
-
-const getMonthKey = (dateText) => dateText.slice(0, 7)
+const getMonthKey = (dateText) => {
+  return dateText.slice(0, 7)
+}
 
 const getCurrentMonthKey = () => {
-  if (TEST_CURRENT_MONTH_KEY) return TEST_CURRENT_MONTH_KEY
+  if (TEST_CURRENT_MONTH_KEY) {
+    return TEST_CURRENT_MONTH_KEY
+  }
 
   const today = new Date()
   const year = today.getFullYear()
   const month = String(today.getMonth() + 1).padStart(2, '0')
+
   return `${year}-${month}`
 }
 
@@ -66,15 +48,8 @@ const createDateForMonth = (baseDate, targetMonthKey) => {
 function App() {
   const currentMonthKey = getCurrentMonthKey()
 
-  const [bills, setBills] = useState(() => {
-    const savedBills = localStorage.getItem(STORAGE_KEY)
-    return savedBills ? JSON.parse(savedBills) : defaultBills
-  })
-
-  const [incomes, setIncomes] = useState(() => {
-    const savedIncomes = localStorage.getItem(INCOME_STORAGE_KEY)
-    return savedIncomes ? JSON.parse(savedIncomes) : []
-  })
+  const [bills, setBills] = useState([])
+  const [incomes, setIncomes] = useState([])
 
   const [selectedMonth, setSelectedMonth] = useState(currentMonthKey)
   const [selectedBill, setSelectedBill] = useState(null)
@@ -103,17 +78,35 @@ function App() {
   })
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(bills))
-  }, [bills])
+    const unsubscribe = onSnapshot(collection(db, 'bills'), (snapshot) => {
+      const firebaseBills = snapshot.docs.map((document) => ({
+        id: document.id,
+        ...document.data(),
+      }))
+
+      setBills(firebaseBills)
+    })
+
+    return () => unsubscribe()
+  }, [])
 
   useEffect(() => {
-    localStorage.setItem(INCOME_STORAGE_KEY, JSON.stringify(incomes))
-  }, [incomes])
+    const unsubscribe = onSnapshot(collection(db, 'incomes'), (snapshot) => {
+      const firebaseIncomes = snapshot.docs.map((document) => ({
+        id: document.id,
+        ...document.data(),
+      }))
 
-  const billMonthKeys = bills.map((bill) => getMonthKey(bill.dueDate))
+      setIncomes(firebaseIncomes)
+    })
+
+    return () => unsubscribe()
+  }, [])
+
+  const baseMonthKeys = bills.map((bill) => getMonthKey(bill.dueDate))
   const incomeMonthKeys = incomes.map((income) => getMonthKey(income.incomeDate))
   const monthKeys = [
-    ...new Set([...billMonthKeys, ...incomeMonthKeys, currentMonthKey]),
+    ...new Set([...baseMonthKeys, ...incomeMonthKeys, currentMonthKey]),
   ].sort()
 
   const handleChange = (event) => {
@@ -134,40 +127,6 @@ function App() {
     })
   }
 
-  const addIncome = (event) => {
-    event.preventDefault()
-
-    if (!incomeForm.title || !incomeForm.amount || !incomeForm.incomeDate) {
-      alert('収入名・金額・入金日は必ず入力してください。')
-      return
-    }
-
-    const newIncome = {
-      id: Date.now(),
-      title: incomeForm.title,
-      amount: Number(incomeForm.amount),
-      incomeDate: incomeForm.incomeDate,
-      memo: incomeForm.memo,
-    }
-
-    setIncomes([...incomes, newIncome])
-    setSelectedMonth(getMonthKey(incomeForm.incomeDate))
-
-    setIncomeForm({
-      title: '',
-      amount: '',
-      incomeDate: '',
-      memo: '',
-    })
-  }
-
-  const deleteIncome = (id) => {
-    const result = confirm('この収入を削除しますか？')
-    if (!result) return
-
-    setIncomes(incomes.filter((income) => income.id !== id))
-  }
-
   const handlePaymentChange = (event) => {
     const { name, value } = event.target
 
@@ -179,7 +138,10 @@ function App() {
 
   const handleReceiptImageChange = (event) => {
     const file = event.target.files[0]
-    if (!file) return
+
+    if (!file) {
+      return
+    }
 
     const reader = new FileReader()
 
@@ -193,7 +155,7 @@ function App() {
     reader.readAsDataURL(file)
   }
 
-  const addBill = (event) => {
+  const addBill = async (event) => {
     event.preventDefault()
 
     if (!form.title || !form.amount || !form.dueDate) {
@@ -205,7 +167,6 @@ function App() {
     const isNewMonth = !monthKeys.includes(targetMonthKey)
 
     const newBill = {
-      id: Date.now(),
       title: form.title,
       amount: Number(form.amount),
       dueDate: form.dueDate,
@@ -216,37 +177,39 @@ function App() {
       paidDate: '',
       receiptImage: '',
       paidMemo: '',
+      createdAt: Date.now(),
     }
 
-    let nextBills = [...bills, newBill]
+    await addDoc(collection(db, 'bills'), newBill)
 
     if (isNewMonth) {
       const fixedBills = bills.filter((bill) => bill.isFixed)
 
-      const copiedFixedBills = fixedBills
-        .filter((fixedBill) => {
-          const alreadyExists = nextBills.some(
-            (bill) =>
-              getMonthKey(bill.dueDate) === targetMonthKey &&
-              bill.title === fixedBill.title
-          )
+      for (const fixedBill of fixedBills) {
+        const alreadyExists = bills.some(
+          (bill) =>
+            getMonthKey(bill.dueDate) === targetMonthKey &&
+            bill.title === fixedBill.title
+        )
 
-          return !alreadyExists
-        })
-        .map((fixedBill) => ({
-          ...fixedBill,
-          id: Date.now() + Math.random(),
-          dueDate: createDateForMonth(fixedBill.dueDate, targetMonthKey),
-          isPaid: false,
-          paidDate: '',
-          receiptImage: '',
-          paidMemo: '',
-        }))
-
-      nextBills = [...nextBills, ...copiedFixedBills]
+        if (!alreadyExists && fixedBill.title !== newBill.title) {
+          await addDoc(collection(db, 'bills'), {
+            title: fixedBill.title,
+            amount: fixedBill.amount,
+            dueDate: createDateForMonth(fixedBill.dueDate, targetMonthKey),
+            priority: fixedBill.priority,
+            isPaid: false,
+            isFixed: fixedBill.isFixed,
+            memo: fixedBill.memo,
+            paidDate: '',
+            receiptImage: '',
+            paidMemo: '',
+            createdAt: Date.now(),
+          })
+        }
+      }
     }
 
-    setBills(nextBills)
     setSelectedMonth(targetMonthKey)
 
     setForm({
@@ -257,6 +220,42 @@ function App() {
       isFixed: false,
       memo: '',
     })
+  }
+
+  const addIncome = async (event) => {
+    event.preventDefault()
+
+    if (!incomeForm.title || !incomeForm.amount || !incomeForm.incomeDate) {
+      alert('収入名・金額・入金日は必ず入力してください。')
+      return
+    }
+
+    await addDoc(collection(db, 'incomes'), {
+      title: incomeForm.title,
+      amount: Number(incomeForm.amount),
+      incomeDate: incomeForm.incomeDate,
+      memo: incomeForm.memo,
+      createdAt: Date.now(),
+    })
+
+    setSelectedMonth(getMonthKey(incomeForm.incomeDate))
+
+    setIncomeForm({
+      title: '',
+      amount: '',
+      incomeDate: '',
+      memo: '',
+    })
+  }
+
+  const deleteIncome = async (id) => {
+    const result = confirm('この収入を削除しますか？')
+
+    if (!result) {
+      return
+    }
+
+    await deleteDoc(doc(db, 'incomes', id))
   }
 
   const openPaymentModal = (bill) => {
@@ -277,42 +276,43 @@ function App() {
     })
   }
 
-  const completePayment = () => {
+  const completePayment = async () => {
     if (!paymentForm.paidDate || !paymentForm.receiptImage) {
       alert('支払い日と支払い証明画像は必ず入力してください。')
       return
     }
 
-    setBills(
-      bills.map((bill) =>
-        bill.id === selectedBill.id
-          ? {
-              ...bill,
-              isPaid: true,
-              paidDate: paymentForm.paidDate,
-              receiptImage: paymentForm.receiptImage,
-              paidMemo: paymentForm.paidMemo,
-            }
-          : bill
-      )
-    )
+    await updateDoc(doc(db, 'bills', selectedBill.id), {
+      isPaid: true,
+      paidDate: paymentForm.paidDate,
+      receiptImage: paymentForm.receiptImage,
+      paidMemo: paymentForm.paidMemo,
+    })
 
     closePaymentModal()
   }
 
-  const deleteBill = (id) => {
+  const deleteBill = async (id) => {
     const result = confirm('この請求を削除しますか？')
-    if (!result) return
 
-    setBills(bills.filter((bill) => bill.id !== id))
+    if (!result) {
+      return
+    }
+
+    await deleteDoc(doc(db, 'bills', id))
   }
 
   const visibleBills = bills
     .filter((bill) => {
       const billMonth = getMonthKey(bill.dueDate)
 
-      if (billMonth === selectedMonth) return true
-      if (!bill.isPaid && billMonth < selectedMonth) return true
+      if (billMonth === selectedMonth) {
+        return true
+      }
+
+      if (!bill.isPaid && billMonth < selectedMonth) {
+        return true
+      }
 
       return false
     })
@@ -339,7 +339,9 @@ function App() {
   }
 
   const sortedBills = [...visibleBills].sort((a, b) => {
-    if (a.isPaid !== b.isPaid) return a.isPaid ? 1 : -1
+    if (a.isPaid !== b.isPaid) {
+      return a.isPaid ? 1 : -1
+    }
 
     if (a.isOverdueCarryover !== b.isOverdueCarryover) {
       return a.isOverdueCarryover ? -1 : 1
@@ -348,13 +350,10 @@ function App() {
     switch (sortMode) {
       case 'amountAsc':
         return a.amount - b.amount
-
       case 'amountDesc':
         return b.amount - a.amount
-
       case 'priority':
         return priorityOrder[a.priority] - priorityOrder[b.priority]
-
       default:
         return new Date(a.dueDate) - new Date(b.dueDate)
     }
@@ -369,21 +368,22 @@ function App() {
 
   const unpaidTotal = unpaidBills.reduce((total, bill) => total + bill.amount, 0)
   const paidTotal = paidBills.reduce((total, bill) => total + bill.amount, 0)
-  const incomeTotal = visibleIncomes.reduce(
-    (total, income) => total + income.amount,
-    0
-  )
+
   const overdueTotal = sortedBills
     .filter((bill) => bill.isOverdueCarryover)
     .reduce((total, bill) => total + bill.amount, 0)
 
-  const balanceTotal = incomeTotal - unpaidTotal
+  const incomeTotal = visibleIncomes.reduce((total, income) => {
+    return total + income.amount
+  }, 0)
+
+  const balanceForecast = incomeTotal - unpaidTotal
 
   return (
     <div className="app">
-      <h1>家計管理アプリ</h1>
+      <h1>請求書共有アプリ</h1>
       <p className="subtitle">
-        収入と請求を月ごとに管理し、未納分は現在月以降から支払いできます。
+        月ごとに請求と収入を管理して、家族で共有できます。
       </p>
 
       <p className="current-month">
@@ -476,9 +476,25 @@ function App() {
 
       <h2 className="month-title">{getMonthLabel(selectedMonth)}</h2>
 
+      <div className="balance-box">
+        <p>残高見込み</p>
+        <strong>{balanceForecast.toLocaleString()}円</strong>
+        <span>収入合計 − 未払い合計</span>
+      </div>
+
+      <div className="sort-box">
+        <label>
+          並び順
+          <select value={sortMode} onChange={(e) => setSortMode(e.target.value)}>
+            <option value="dueDate">期日が近い順</option>
+            <option value="amountAsc">金額が安い順</option>
+            <option value="amountDesc">金額が高い順</option>
+            <option value="priority">優先順位順</option>
+          </select>
+        </label>
+      </div>
+
       <Dashboard
-        incomeTotal={incomeTotal}
-        balanceTotal={balanceTotal}
         unpaidTotal={unpaidTotal}
         unpaidCount={unpaidBills.length}
         paidTotal={paidTotal}
@@ -489,21 +505,11 @@ function App() {
         }
       />
 
-      <IncomeList incomes={visibleIncomes} onDeleteIncome={deleteIncome} />
+      <div className="income-summary">
+        <h2>収入一覧</h2>
+        <p>収入合計：{incomeTotal.toLocaleString()}円</p>
 
-      <div className="sort-box">
-        <label>
-          請求の並び順
-          <select
-            value={sortMode}
-            onChange={(e) => setSortMode(e.target.value)}
-          >
-            <option value="dueDate">期日が近い順</option>
-            <option value="amountAsc">金額が安い順</option>
-            <option value="amountDesc">金額が高い順</option>
-            <option value="priority">優先順位順</option>
-          </select>
-        </label>
+        <IncomeList incomes={visibleIncomes} onDeleteIncome={deleteIncome} />
       </div>
 
       <div className="bill-list">
