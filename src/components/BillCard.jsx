@@ -1,3 +1,5 @@
+import { useState } from 'react'
+
 function BillCard({
   bill,
   currentMonthKey,
@@ -6,6 +8,8 @@ function BillCard({
   onOpenPaymentModal,
   onDeleteBill,
 }) {
+  const [showPaidDetail, setShowPaidDetail] = useState(false)
+
   return (
     <div
       className={`bill-card ${bill.isPaid ? 'paid' : ''} ${
@@ -45,18 +49,31 @@ function BillCard({
         <p>優先順位：{bill.priority}</p>
 
         {bill.isPaid && (
-          <div className="paid-detail">
-            <p>支払い日：{bill.paidDate || '未登録'}</p>
-            <p>支払い備考：{bill.paidMemo || 'なし'}</p>
+          <>
+            <p>支払日：{bill.paidDate || '未登録'}</p>
 
-            {bill.receiptImage && (
-              <img
-                src={bill.receiptImage}
-                alt="支払い証明"
-                className="receipt-thumbnail"
-              />
+            <button
+              type="button"
+              className="detail-toggle"
+              onClick={() => setShowPaidDetail(!showPaidDetail)}
+            >
+              {showPaidDetail ? '▲ 詳細を閉じる' : '▼ 詳細を見る'}
+            </button>
+
+            {showPaidDetail && (
+              <div className="paid-detail">
+                <p>支払い備考：{bill.paidMemo || 'なし'}</p>
+
+                {bill.receiptImage && (
+                  <img
+                    src={bill.receiptImage}
+                    alt="支払い証明"
+                    className="receipt-thumbnail"
+                  />
+                )}
+              </div>
             )}
-          </div>
+          </>
         )}
       </div>
 

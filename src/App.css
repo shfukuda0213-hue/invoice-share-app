@@ -450,3 +450,105 @@ button:disabled {
 .dashboard-card.income {
   border-left-color: #2e7d32;
 }
+
+.add-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.add-button {
+  background: white;
+  border: 2px solid #1976d2;
+  color: #1976d2;
+}
+
+.add-button.income {
+  border-color: #43a047;
+  color: #43a047;
+}
+
+.add-button.bill {
+  border-color: #1976d2;
+  color: #1976d2;
+}
+
+.add-button:hover {
+  background: #f5f9ff;
+}
+
+@media (min-width: 700px) {
+  .add-buttons {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.add-button {
+  padding: 16px;
+}
+
+.dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.dashboard-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+
+  background: white;
+  padding: 14px 18px;
+
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+}
+
+.dashboard-row span {
+  font-weight: bold;
+}
+
+.dashboard-row strong {
+  font-size: 20px;
+}
+
+.income {
+  border-left: 6px solid #4caf50;
+}
+
+.paid {
+  border-left: 6px solid #2196f3;
+}
+
+.balance {
+  border-left: 6px solid #009688;
+}
+
+.current {
+  border-left: 6px solid #ff9800;
+}
+
+.carryover {
+  border-left: 6px solid #ff5722;
+}
+
+.unpaid {
+  border-left: 6px solid #f44336;
+}
+
+.detail-toggle {
+  width: 100%;
+  margin: 10px 0;
+  padding: 10px;
+  background: #eeeeee;
+  color: #333;
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+.detail-toggle:hover {
+  background: #e0e0e0;
+}

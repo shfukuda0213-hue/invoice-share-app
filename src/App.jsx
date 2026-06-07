@@ -15,18 +15,15 @@ import PaymentModal from './components/PaymentModal'
 import BillCard from './components/BillCard'
 import IncomeForm from './components/IncomeForm'
 import IncomeList from './components/IncomeList'
+import BillForm from './components/BillForm'
 
 const TEST_CURRENT_MONTH_KEY = null
 // const TEST_CURRENT_MONTH_KEY = '2026-07'
 
-const getMonthKey = (dateText) => {
-  return dateText.slice(0, 7)
-}
+const getMonthKey = (dateText) => dateText.slice(0, 7)
 
 const getCurrentMonthKey = () => {
-  if (TEST_CURRENT_MONTH_KEY) {
-    return TEST_CURRENT_MONTH_KEY
-  }
+  if (TEST_CURRENT_MONTH_KEY) return TEST_CURRENT_MONTH_KEY
 
   const today = new Date()
   const year = today.getFullYear()
@@ -54,6 +51,9 @@ function App() {
   const [selectedMonth, setSelectedMonth] = useState(currentMonthKey)
   const [selectedBill, setSelectedBill] = useState(null)
   const [sortMode, setSortMode] = useState('dueDate')
+
+  const [showIncomeForm, setShowIncomeForm] = useState(false)
+  const [showBillForm, setShowBillForm] = useState(false)
 
   const [form, setForm] = useState({
     title: '',
@@ -105,6 +105,7 @@ function App() {
 
   const baseMonthKeys = bills.map((bill) => getMonthKey(bill.dueDate))
   const incomeMonthKeys = incomes.map((income) => getMonthKey(income.incomeDate))
+
   const monthKeys = [
     ...new Set([...baseMonthKeys, ...incomeMonthKeys, currentMonthKey]),
   ].sort()
@@ -139,9 +140,7 @@ function App() {
   const handleReceiptImageChange = (event) => {
     const file = event.target.files[0]
 
-    if (!file) {
-      return
-    }
+    if (!file) return
 
     const reader = new FileReader()
 
@@ -220,6 +219,8 @@ function App() {
       isFixed: false,
       memo: '',
     })
+
+    setShowBillForm(false)
   }
 
   const addIncome = async (event) => {
@@ -246,14 +247,13 @@ function App() {
       incomeDate: '',
       memo: '',
     })
+
+    setShowIncomeForm(false)
   }
 
   const deleteIncome = async (id) => {
     const result = confirm('この収入を削除しますか？')
-
-    if (!result) {
-      return
-    }
+    if (!result) return
 
     await deleteDoc(doc(db, 'incomes', id))
   }
@@ -294,10 +294,7 @@ function App() {
 
   const deleteBill = async (id) => {
     const result = confirm('この請求を削除しますか？')
-
-    if (!result) {
-      return
-    }
+    if (!result) return
 
     await deleteDoc(doc(db, 'bills', id))
   }
@@ -306,13 +303,8 @@ function App() {
     .filter((bill) => {
       const billMonth = getMonthKey(bill.dueDate)
 
-      if (billMonth === selectedMonth) {
-        return true
-      }
-
-      if (!bill.isPaid && billMonth < selectedMonth) {
-        return true
-      }
+      if (billMonth === selectedMonth) return true
+      if (!bill.isPaid && billMonth < selectedMonth) return true
 
       return false
     })
@@ -339,9 +331,7 @@ function App() {
   }
 
   const sortedBills = [...visibleBills].sort((a, b) => {
-    if (a.isPaid !== b.isPaid) {
-      return a.isPaid ? 1 : -1
-    }
+    if (a.isPaid !== b.isPaid) return a.isPaid ? 1 : -1
 
     if (a.isOverdueCarryover !== b.isOverdueCarryover) {
       return a.isOverdueCarryover ? -1 : 1
@@ -366,18 +356,33 @@ function App() {
   const unpaidBills = sortedBills.filter((bill) => !bill.isPaid)
   const paidBills = sortedBills.filter((bill) => bill.isPaid)
 
-  const unpaidTotal = unpaidBills.reduce((total, bill) => total + bill.amount, 0)
-  const paidTotal = paidBills.reduce((total, bill) => total + bill.amount, 0)
+  const currentMonthBills = sortedBills.filter((bill) => {
+    return !bill.isPaid && getMonthKey(bill.dueDate) === selectedMonth
+  })
 
-  const overdueTotal = sortedBills
-    .filter((bill) => bill.isOverdueCarryover)
-    .reduce((total, bill) => total + bill.amount, 0)
+  const carryoverBills = sortedBills.filter((bill) => {
+    return !bill.isPaid && bill.isOverdueCarryover
+  })
 
-  const incomeTotal = visibleIncomes.reduce((total, income) => {
-    return total + income.amount
+  const currentMonthTotal = currentMonthBills.reduce((total, bill) => {
+    return total + Number(bill.amount || 0)
   }, 0)
 
-  const balanceForecast = incomeTotal - unpaidTotal
+  const overdueTotal = carryoverBills.reduce((total, bill) => {
+    return total + Number(bill.amount || 0)
+  }, 0)
+
+  const unpaidTotal = currentMonthTotal + overdueTotal
+
+  const paidTotal = paidBills.reduce((total, bill) => {
+    return total + Number(bill.amount || 0)
+  }, 0)
+
+  const incomeTotal = visibleIncomes.reduce((total, income) => {
+    return total + Number(income.amount || 0)
+  }, 0)
+
+  const balanceForecast = incomeTotal - paidTotal
 
   return (
     <div className="app">
@@ -390,82 +395,41 @@ function App() {
         現在月：{getMonthLabel(currentMonthKey)}
       </p>
 
-      <IncomeForm
-        incomeForm={incomeForm}
-        onChange={handleIncomeChange}
-        onAddIncome={addIncome}
-      />
+      <div className="add-buttons">
+        <button
+          type="button"
+          className="add-button income"
+          onClick={() => setShowIncomeForm(true)}
+        >
+          ＋ 収入を追加
+        </button>
 
-      <form className="bill-form" onSubmit={addBill}>
-        <h2>請求を追加</h2>
+        <button
+          type="button"
+          className="add-button bill"
+          onClick={() => setShowBillForm(true)}
+        >
+          ＋ 請求を追加
+        </button>
+      </div>
 
-        <label>
-          請求名
-          <input
-            type="text"
-            name="title"
-            value={form.title}
-            onChange={handleChange}
-            placeholder="例：水道代"
-          />
-        </label>
+      {showIncomeForm && (
+        <IncomeForm
+          incomeForm={incomeForm}
+          onChange={handleIncomeChange}
+          onAddIncome={addIncome}
+          onClose={() => setShowIncomeForm(false)}
+        />
+      )}
 
-        <label>
-          金額
-          <input
-            type="number"
-            name="amount"
-            value={form.amount}
-            onChange={handleChange}
-            placeholder="例：5000"
-          />
-        </label>
-
-        <label>
-          支払い期日
-          <input
-            type="date"
-            name="dueDate"
-            value={form.dueDate}
-            onChange={handleChange}
-          />
-        </label>
-
-        <label>
-          優先順位
-          <select
-            name="priority"
-            value={form.priority}
-            onChange={handleChange}
-          >
-            <option value="高">高</option>
-            <option value="中">中</option>
-            <option value="低">低</option>
-          </select>
-        </label>
-
-        <label className="checkbox-label">
-          <input
-            type="checkbox"
-            name="isFixed"
-            checked={form.isFixed}
-            onChange={handleChange}
-          />
-          固定費にする
-        </label>
-
-        <label>
-          備考
-          <textarea
-            name="memo"
-            value={form.memo}
-            onChange={handleChange}
-            placeholder="メモがあれば入力"
-          />
-        </label>
-
-        <button type="submit">追加</button>
-      </form>
+      {showBillForm && (
+        <BillForm
+          form={form}
+          onChange={handleChange}
+          onAddBill={addBill}
+          onClose={() => setShowBillForm(false)}
+        />
+      )}
 
       <MonthTabs
         monthKeys={monthKeys}
@@ -482,6 +446,16 @@ function App() {
         <span>収入合計 − 未払い合計</span>
       </div>
 
+      <Dashboard
+        key={`${incomeTotal}-${paidTotal}-${currentMonthTotal}-${overdueTotal}-${unpaidTotal}`}
+        incomeTotal={incomeTotal}
+        paidTotal={paidTotal}
+        balanceTotal={incomeTotal - paidTotal}
+        currentMonthTotal={currentMonthTotal}
+        overdueTotal={overdueTotal}
+        unpaidTotal={unpaidTotal}
+      />
+
       <div className="sort-box">
         <label>
           並び順
@@ -493,17 +467,6 @@ function App() {
           </select>
         </label>
       </div>
-
-      <Dashboard
-        unpaidTotal={unpaidTotal}
-        unpaidCount={unpaidBills.length}
-        paidTotal={paidTotal}
-        paidCount={paidBills.length}
-        overdueTotal={overdueTotal}
-        overdueCount={
-          sortedBills.filter((bill) => bill.isOverdueCarryover).length
-        }
-      />
 
       <div className="income-summary">
         <h2>収入一覧</h2>
